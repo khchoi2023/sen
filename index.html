@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#09111f">
+  <title>Device Sensor Deck</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #07101d;
+      --panel: rgba(14, 27, 45, .78);
+      --line: rgba(155, 187, 220, .14);
+      --muted: #8da0b7;
+      --text: #edf7ff;
+      --cyan: #53d8ff;
+      --green: #70efba;
+      --orange: #ffb86b;
+      --red: #ff738b;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: Inter, Pretendard, "Noto Sans KR", system-ui, sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 10% -10%, rgba(34, 127, 184, .28), transparent 35%),
+        radial-gradient(circle at 100% 20%, rgba(39, 190, 144, .12), transparent 28%),
+        var(--bg);
+    }
+    body::before {
+      content: "";
+      position: fixed; inset: 0; pointer-events: none; opacity: .22;
+      background-image: linear-gradient(var(--line) 1px, transparent 1px),
+                        linear-gradient(90deg, var(--line) 1px, transparent 1px);
+      background-size: 48px 48px;
+      mask-image: linear-gradient(to bottom, black, transparent 75%);
+    }
+    main { width: min(1240px, calc(100% - 32px)); margin: auto; padding: 38px 0 64px; position: relative; }
+    header { display: flex; justify-content: space-between; gap: 24px; align-items: end; margin-bottom: 28px; }
+    .eyebrow { color: var(--cyan); font: 700 12px/1.2 ui-monospace, monospace; letter-spacing: .18em; text-transform: uppercase; }
+    h1 { margin: 8px 0 8px; font-size: clamp(30px, 5vw, 58px); line-height: .98; letter-spacing: -.045em; }
+    .lead { color: var(--muted); margin: 0; max-width: 650px; line-height: 1.6; }
+    button {
+      flex: none; border: 1px solid rgba(83,216,255,.55); border-radius: 12px;
+      padding: 13px 18px; color: #05111b; background: var(--cyan);
+      font-weight: 800; cursor: pointer; box-shadow: 0 8px 28px rgba(83,216,255,.18);
+    }
+    button:disabled { opacity: .65; cursor: default; }
+    .statusbar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      padding: 12px 14px; margin-bottom: 18px; border: 1px solid var(--line);
+      border-radius: 14px; background: rgba(8, 19, 33, .65); color: var(--muted); font-size: 13px;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--orange); box-shadow: 0 0 14px currentColor; }
+    .dot.live { background: var(--green); }
+    .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 14px; }
+    .card {
+      grid-column: span 4; min-width: 0; border: 1px solid var(--line); border-radius: 17px;
+      padding: 18px; background: var(--panel); backdrop-filter: blur(14px);
+      box-shadow: 0 16px 44px rgba(0,0,0,.18);
+    }
+    .wide { grid-column: span 6; }
+    .card-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+    h2 { font-size: 15px; margin: 0; letter-spacing: -.01em; }
+    .tag { color: var(--muted); font: 10px ui-monospace, monospace; border: 1px solid var(--line); border-radius: 99px; padding: 4px 7px; }
+    dl { margin: 0; }
+    .reading { display: grid; grid-template-columns: minmax(95px, 1fr) auto; gap: 12px; align-items: baseline; padding: 8px 0; border-top: 1px solid rgba(155,187,220,.08); }
+    .reading:first-child { border-top: 0; }
+    dt { color: var(--muted); font-size: 12px; }
+    dd { margin: 0; font: 600 14px/1.2 ui-monospace, SFMono-Regular, Consolas, monospace; color: var(--green); text-align: right; overflow-wrap: anywhere; }
+    dd.na { color: #69788b; }
+    footer { margin-top: 22px; color: #6f8197; font-size: 12px; line-height: 1.6; }
+    @media (max-width: 900px) { .card, .wide { grid-column: span 6; } }
+    @media (max-width: 620px) {
+      main { width: min(100% - 22px, 1240px); padding-top: 24px; }
+      header { align-items: stretch; flex-direction: column; }
+      button { width: 100%; }
+      .card, .wide { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <div class="eyebrow">Live telemetry / local only</div>
+      <h1>Sensor Deck</h1>
+      <p class="lead">이 장치가 브라우저에 공개하는 센서와 시스템 상태를 실시간으로 표시합니다. 데이터는 외부로 전송되지 않습니다.</p>
+    </div>
+    <button id="start">센서 시작</button>
+  </header>
+
+  <div class="statusbar"><span id="dot" class="dot"></span><span id="status">권한 요청 전 · 센서 시작 버튼을 눌러주세요</span></div>
+  <section id="grid" class="grid"></section>
+  <footer>브라우저·운영체제의 보안 정책이나 하드웨어 미지원으로 읽을 수 없는 값은 N/A로 표시됩니다. GPS와 일부 센서는 HTTPS 또는 localhost에서만 작동합니다.</footer>
+</main>
+
+<script>
+  const groups = [
+    ["위치 · GPS", "GEO", [["latitude","위도"],["longitude","경도"],["altitude","고도"],["accuracy","수평 정확도"],["altitudeAccuracy","고도 정확도"],["heading","이동 방향"],["speed","이동 속도"]], true],
+    ["가속도", "m/s²", [["accelX","X"],["accelY","Y"],["accelZ","Z"],["linearX","선형 X"],["linearY","선형 Y"],["linearZ","선형 Z"],["gravityX","중력 X"],["gravityY","중력 Y"],["gravityZ","중력 Z"]]],
+    ["자이로스코프", "rad/s", [["gyroX","X"],["gyroY","Y"],["gyroZ","Z"],["rotationAlpha","회전 α"],["rotationBeta","회전 β"],["rotationGamma","회전 γ"]]],
+    ["자기장", "µT", [["magX","X"],["magY","Y"],["magZ","Z"],["magMagnitude","세기"]]],
+    ["방향 · 자세", "degrees / quaternion", [["absolute","절대 방향"],["orientAlpha","방위 α"],["orientBeta","기울기 β"],["orientGamma","기울기 γ"],["quat","쿼터니언"]], true],
+    ["환경", "ENV", [["pressure","기압"],["ambientLight","조도"],["proximity","근접"],["temperature","주변 온도"],["humidity","습도"]]],
+    ["배터리", "POWER", [["batteryLevel","잔량"],["charging","충전 중"],["chargingTime","완충까지"],["dischargingTime","방전까지"]]],
+    ["네트워크", "NET", [["online","온라인"],["connectionType","연결 유형"],["effectiveType","유효 속도"],["downlink","다운링크"],["rtt","왕복 지연"],["saveData","데이터 절약"]]],
+    ["화면 · 장치", "SYSTEM", [["screen","화면 크기"],["viewport","뷰포트"],["pixelRatio","픽셀 비율"],["orientation","화면 방향"],["colorDepth","색 심도"],["cpu","논리 CPU"],["memory","장치 메모리"],["touch","최대 터치점"]], true],
+    ["브라우저", "CLIENT", [["platform","플랫폼"],["language","언어"],["timezone","시간대"],["cookies","쿠키"],["mediaDevices","미디어 장치"]], true]
+  ];
+  const values = {};
+  const units = {
+    altitude:" m", accuracy:" m", altitudeAccuracy:" m", heading:"°", speed:" m/s",
+    accelX:" m/s²",accelY:" m/s²",accelZ:" m/s²",linearX:" m/s²",linearY:" m/s²",linearZ:" m/s²",gravityX:" m/s²",gravityY:" m/s²",gravityZ:" m/s²",
+    gyroX:" rad/s",gyroY:" rad/s",gyroZ:" rad/s",rotationAlpha:"°/s",rotationBeta:"°/s",rotationGamma:"°/s",
+    magX:" µT",magY:" µT",magZ:" µT",magMagnitude:" µT", orientAlpha:"°",orientBeta:"°",orientGamma:"°",
+    pressure:" hPa", ambientLight:" lx", batteryLevel:"%", chargingTime:" s", dischargingTime:" s",
+    downlink:" Mbps",rtt:" ms", memory:" GB", colorDepth:" bit"
+  };
+  const fmt = v => typeof v === "number" ? (Number.isFinite(v) ? (Math.abs(v) >= 100 ? v.toFixed(1) : v.toFixed(3)) : "∞") : String(v);
+  function set(id, value) {
+    if (value === null || value === undefined || value === "") return;
+    values[id] = value;
+    const el = document.getElementById(id);
+    if (el) { el.textContent = fmt(value) + (units[id] || ""); el.classList.remove("na"); }
+  }
+  document.getElementById("grid").innerHTML = groups.map(([title, tag, rows, wide]) => `
+    <article class="card ${wide ? "wide" : ""}">
+      <div class="card-head"><h2>${title}</h2><span class="tag">${tag}</span></div>
+      <dl>${rows.map(([id,label]) => `<div class="reading"><dt>${label}</dt><dd id="${id}" class="na">N/A</dd></div>`).join("")}</dl>
+    </article>`).join("");
+
+  function staticInfo() {
+    const c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    set("online", navigator.onLine ? "YES" : "NO");
+    if (c) {
+      set("connectionType", c.type); set("effectiveType", c.effectiveType);
+      set("downlink", c.downlink); set("rtt", c.rtt); set("saveData", c.saveData ? "ON" : "OFF");
+      c.addEventListener?.("change", staticInfo);
+    }
+    set("screen", `${screen.width} × ${screen.height}`);
+    set("viewport", `${innerWidth} × ${innerHeight}`);
+    set("pixelRatio", devicePixelRatio);
+    set("orientation", screen.orientation?.type || `${innerWidth > innerHeight ? "landscape" : "portrait"}`);
+    set("colorDepth", screen.colorDepth); set("cpu", navigator.hardwareConcurrency);
+    set("memory", navigator.deviceMemory); set("touch", navigator.maxTouchPoints);
+    set("platform", navigator.userAgentData?.platform || navigator.platform);
+    set("language", navigator.language);
+    set("timezone", Intl.DateTimeFormat().resolvedOptions().timeZone);
+    set("cookies", navigator.cookieEnabled ? "ENABLED" : "DISABLED");
+  }
+  staticInfo();
+  addEventListener("resize", staticInfo);
+  addEventListener("online", staticInfo); addEventListener("offline", staticInfo);
+
+  async function requestIOSPermission(type) {
+    if (typeof type?.requestPermission === "function") {
+      try { return await type.requestPermission(); } catch { return "denied"; }
+    }
+    return "granted";
+  }
+  function eventFallbacks() {
+    addEventListener("devicemotion", e => {
+      [["accelX",e.accelerationIncludingGravity?.x],["accelY",e.accelerationIncludingGravity?.y],["accelZ",e.accelerationIncludingGravity?.z],
+       ["linearX",e.acceleration?.x],["linearY",e.acceleration?.y],["linearZ",e.acceleration?.z],
+       ["rotationAlpha",e.rotationRate?.alpha],["rotationBeta",e.rotationRate?.beta],["rotationGamma",e.rotationRate?.gamma]].forEach(x => set(...x));
+    });
+    addEventListener("deviceorientationabsolute", orientation);
+    addEventListener("deviceorientation", orientation);
+    function orientation(e) {
+      set("absolute", e.absolute ? "YES" : "NO"); set("orientAlpha",e.alpha); set("orientBeta",e.beta); set("orientGamma",e.gamma);
+    }
+  }
+  function startSensor(name, handler) {
+    const Ctor = window[name];
+    if (!Ctor) return;
+    try {
+      const sensor = new Ctor({ frequency: 30, referenceFrame: "device" });
+      sensor.addEventListener("reading", () => handler(sensor));
+      sensor.addEventListener("error", () => {});
+      sensor.start();
+      window._sensors = [...(window._sensors || []), sensor];
+    } catch {}
+  }
+  async function battery() {
+    if (!navigator.getBattery) return;
+    try {
+      const b = await navigator.getBattery();
+      const update = () => {
+        set("batteryLevel", b.level * 100); set("charging", b.charging ? "YES" : "NO");
+        set("chargingTime", b.chargingTime); set("dischargingTime", b.dischargingTime);
+      };
+      ["levelchange","chargingchange","chargingtimechange","dischargingtimechange"].forEach(x => b.addEventListener(x,update)); update();
+    } catch {}
+  }
+  function geolocation() {
+    if (!navigator.geolocation) return;
+    navigator.geolocation.watchPosition(p => {
+      const c = p.coords;
+      ["latitude","longitude","altitude","accuracy","altitudeAccuracy","heading","speed"].forEach(k => set(k,c[k]));
+    }, () => {}, { enableHighAccuracy:true, maximumAge:1000, timeout:15000 });
+  }
+  async function mediaCount() {
+    if (!navigator.mediaDevices?.enumerateDevices) return;
+    try {
+      const list = await navigator.mediaDevices.enumerateDevices();
+      const counts = list.reduce((a,d) => (a[d.kind]=(a[d.kind]||0)+1,a),{});
+      set("mediaDevices", `camera ${counts.videoinput||0} · mic ${counts.audioinput||0} · output ${counts.audiooutput||0}`);
+    } catch {}
+  }
+  async function start() {
+    const btn = document.getElementById("start");
+    btn.disabled = true; btn.textContent = "센서 연결 중…";
+    await requestIOSPermission(window.DeviceMotionEvent);
+    await requestIOSPermission(window.DeviceOrientationEvent);
+    eventFallbacks(); geolocation(); battery(); mediaCount();
+    startSensor("Accelerometer", s => { set("accelX",s.x); set("accelY",s.y); set("accelZ",s.z); });
+    startSensor("LinearAccelerationSensor", s => { set("linearX",s.x); set("linearY",s.y); set("linearZ",s.z); });
+    startSensor("GravitySensor", s => { set("gravityX",s.x); set("gravityY",s.y); set("gravityZ",s.z); });
+    startSensor("Gyroscope", s => { set("gyroX",s.x); set("gyroY",s.y); set("gyroZ",s.z); });
+    startSensor("Magnetometer", s => {
+      set("magX",s.x); set("magY",s.y); set("magZ",s.z);
+      if ([s.x,s.y,s.z].every(Number.isFinite)) set("magMagnitude",Math.hypot(s.x,s.y,s.z));
+    });
+    startSensor("AmbientLightSensor", s => set("ambientLight",s.illuminance));
+    startSensor("AbsoluteOrientationSensor", s => set("quat", `[${Array.from(s.quaternion||[]).map(x=>x.toFixed(4)).join(", ")}]`));
+    startSensor("RelativeOrientationSensor", s => { if (!values.quat) set("quat", `[${Array.from(s.quaternion||[]).map(x=>x.toFixed(4)).join(", ")}]`); });
+    document.getElementById("dot").classList.add("live");
+    document.getElementById("status").textContent = "수집 중 · 지원되는 값은 실시간으로 갱신됩니다";
+    btn.textContent = "센서 수집 중";
+  }
+  document.getElementById("start").addEventListener("click", start, { once:true });
+</script>
+</body>
+</html>
